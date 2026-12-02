@@ -96,6 +96,25 @@ section{padding-block:3.6rem;border-bottom:1px solid var(--line)}
 .note h3{font-size:1.9rem}
 .note p{color:var(--muted);max-width:28em}
 
+
+/* guestbook: 코코싱에게 한마디 */
+.gb-form{display:flex;gap:10px;align-items:stretch}
+.gb-form input{flex:1;min-width:0;font:inherit;font-size:1rem;padding:.85rem 1rem;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}
+.gb-form input:focus-visible{outline:3px solid var(--pine);outline-offset:1px;border-color:var(--pine)}
+.gb-form button{font:inherit;font-weight:600;padding:0 1.6rem;border:0;border-radius:12px;background:var(--pine);color:var(--bg);cursor:pointer}
+.gb-form button:hover{filter:brightness(1.08)}
+.gb-form button:disabled{opacity:.55;cursor:default}
+.gb-form button:focus-visible{outline:3px solid var(--hibiscus);outline-offset:2px}
+.gb-meta{display:flex;justify-content:space-between;gap:1rem;margin-top:.5rem;font-size:.82rem;color:var(--muted)}
+.gb-status{min-height:1.4em;margin-top:.6rem;font-size:.92rem;font-weight:600;color:var(--pine)}
+.gb-status.err{color:var(--hibiscus)}
+.gb-status a{color:inherit}
+.gb-list{list-style:none;margin:1.2rem 0 0;padding:0;border-top:1px solid var(--line)}
+.gb-list li{display:flex;gap:1rem;align-items:baseline;padding:.8rem .2rem;border-bottom:1px solid var(--line)}
+.gb-list .msg{flex:1;min-width:0;overflow-wrap:anywhere}
+.gb-list .when{flex:none;font-family:var(--f-mono);font-size:.78rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.gb-list .pending{flex:none;font-size:.75rem;font-weight:600;color:var(--hibiscus);background:var(--hib-soft);padding:.1rem .55rem;border-radius:999px}
+.gb-empty{color:var(--muted);padding:1rem .2rem}
 footer{padding-block:2rem 3rem;font-size:.82rem;color:var(--muted)}
 footer a{color:var(--pine)}
 a:focus-visible{outline:3px solid var(--hibiscus);outline-offset:2px}
@@ -153,6 +172,17 @@ a:focus-visible{outline:3px solid var(--hibiscus);outline-offset:2px}
     <div class="note"><small>OUR LITTLE NEIGHBORS</small><h3>학교의 작은 이웃, 닭 가족</h3><p>학교 근처 숲과 가까워서 엄마 닭과 병아리가 놀러 오는 학교, 어디 또 있을까요?</p></div>
   </div>
 </div></section>
+<section id="guestbook"><div class="wrap">
+  <div class="head"><p>Message to CoKoSing</p><h2>코코싱에게 한마디</h2><p class="head-sub">학교사랑 웹페이지에 고치거나 더하고 싶은 것이 있다면 메시지를 남겨 주세요!</p></div>
+  <form class="gb-form" id="gb-form" autocomplete="off">
+    <label for="gb-input" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">메시지</label>
+    <input id="gb-input" name="message" type="text" maxlength="200" placeholder="예) 음악실 사진도 넣어 주세요!" required>
+    <button type="submit" id="gb-send">남기기</button>
+  </form>
+  <div class="gb-meta"><span>남긴 메시지는 누구나 볼 수 있어요. 이름이나 연락처는 적지 말아 주세요.</span><span id="gb-count">0 / 200</span></div>
+  <div class="gb-status" id="gb-status" aria-live="polite"></div>
+  <ul class="gb-list" id="gb-list"><li class="gb-empty">메시지를 불러오는 중이에요…</li></ul>
+</div></section>
 </main>
 
 <footer><div class="wrap">
@@ -168,6 +198,94 @@ a:focus-visible{outline:3px solid var(--hibiscus);outline-offset:2px}
     document.body.style.zoom = w<DESIGN ? (w/DESIGN) : '';
   }
   fit(); window.addEventListener('resize',fit);
+})();
+</script>
+
+<script>
+/* 코코싱에게 한마디: 구글 설문지로 보내고, 게시된 시트(CSV)에서 한 줄씩 불러옴 */
+(function(){
+  var FORM='https://docs.google.com/forms/d/e/1FAIpQLScYMyYZUeR7X05j3jcesSPsSwwO8KHXLust79V8Pt4CXwmmXg';
+  var ENTRY='entry.1511780173';
+  var CSV='https://docs.google.com/spreadsheets/d/e/2PACX-1vSaTkgQlY3-UFWpE20j4GCtxbpHyNqgxOy9PTu0eo56I744MqZ1JGdbbq0t1otAnLdK1fmvqR0jAL5O/pub?gid=697983920&single=true&output=csv';
+  var KEY='skis-gb-pending';
+  var form=document.getElementById('gb-form'), input=document.getElementById('gb-input'),
+      btn=document.getElementById('gb-send'), list=document.getElementById('gb-list'),
+      status=document.getElementById('gb-status'), count=document.getElementById('gb-count');
+  if(!form) return;
+  var loaded=[], offline=false;
+
+  function getPending(){try{var a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
+  function setPending(a){try{localStorage.setItem(KEY,JSON.stringify(a));}catch(e){}}
+
+  function parseCSV(t){
+    var rows=[],row=[],f='',q=false;
+    for(var i=0;i<t.length;i++){var c=t[i];
+      if(q){ if(c=='"'){ if(t[i+1]=='"'){f+='"';i++;} else q=false; } else f+=c; }
+      else if(c=='"') q=true;
+      else if(c==','){row.push(f);f='';}
+      else if(c=='\n'){row.push(f);rows.push(row);row=[];f='';}
+      else if(c!='\r') f+=c;
+    }
+    if(f!==''||row.length){row.push(f);rows.push(row);}
+    return rows;
+  }
+  function shortDate(ts){
+    var m=/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(ts||'');
+    if(m) return m[2]+'.'+m[3];
+    m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(ts||'');
+    return m?(m[1]+'.'+m[2]):'';
+  }
+  function li(text,when,pending){
+    var el=document.createElement('li');
+    var m=document.createElement('span');m.className='msg';m.textContent=text;el.appendChild(m);
+    if(pending){var p=document.createElement('span');p.className='pending';p.textContent='전달됨 · 곧 올라가요';el.appendChild(p);}
+    else if(when){var w=document.createElement('span');w.className='when';w.textContent=when;el.appendChild(w);}
+    return el;
+  }
+  function render(){
+    var now=Date.now(), seen={};
+    loaded.forEach(function(r){seen[r.text]=1;});
+    var pend=getPending().filter(function(p){return !seen[p.text] && now-p.at<60*60*1000;});
+    setPending(pend);
+    list.textContent='';
+    pend.slice().reverse().forEach(function(p){list.appendChild(li(p.text,'',true));});
+    loaded.forEach(function(r){list.appendChild(li(r.text,r.when,false));});
+    if(!list.children.length){
+      var e=document.createElement('li');e.className='gb-empty';
+      e.textContent=offline?'이 화면에서는 메시지 목록을 불러올 수 없어요.':'아직 메시지가 없어요. 첫 번째 메시지를 남겨 주세요!';
+      list.appendChild(e);
+    }
+  }
+  function load(){
+    fetch(CSV+'&t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(t){
+      var rows=parseCSV(t).slice(1), out=[];
+      rows.forEach(function(r){
+        var text='';for(var i=r.length-1;i>=1;i--){if((r[i]||'').trim()){text=r[i].trim();break;}}
+        if(text) out.push({text:text,when:shortDate(r[0])});
+      });
+      loaded=out.reverse(); offline=false; render();
+    }).catch(function(){offline=true;render();});
+  }
+  function fallback(){
+    status.className='gb-status err'; status.textContent='';
+    status.append('이 화면에서는 바로 보낼 수 없어요. ');
+    var a=document.createElement('a');a.href=FORM+'/viewform';a.target='_blank';a.rel='noopener';a.textContent='여기를 눌러 메시지를 남겨 주세요';
+    status.appendChild(a);
+  }
+  input.addEventListener('input',function(){count.textContent=input.value.length+' / 200';});
+  form.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var text=input.value.trim(); if(!text){input.focus();return;}
+    btn.disabled=true; status.className='gb-status'; status.textContent='보내는 중이에요…';
+    var fd=new FormData(); fd.append(ENTRY,text);
+    fetch(FORM+'/formResponse',{method:'POST',mode:'no-cors',body:fd}).then(function(){
+      var p=getPending();p.push({text:text,at:Date.now()});setPending(p);
+      input.value='';count.textContent='0 / 200';
+      status.textContent='메시지가 전달됐어요! 고마워요. 목록에는 몇 분 안에 올라가요.';
+      render();
+    }).catch(fallback).then(function(){btn.disabled=false;});
+  });
+  load(); setInterval(load,60000);
 })();
 </script>
 
